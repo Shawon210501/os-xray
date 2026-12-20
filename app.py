@@ -98,58 +98,6 @@ def count_fifo_page_faults(reference_string, frame_count):
     return faults
 
 
-def simulate_thrashing_treatments():
-    reference_string = [1, 2, 3, 4, 1, 2, 5, 1, 2, 3, 4, 5, 1, 2, 3, 4, 5, 1, 2, 3]
-    reduced_processes = reference_string[:12]
-    return {
-        "reduce_processes": {"faults": count_fifo_page_faults(reduced_processes, 3), "completed": 72, "pressure": "Medium"},
-        "increase_ram": {"faults": count_fifo_page_faults(reference_string, 5), "completed": 86, "pressure": "Low"},
-    }
-
-
-def run_fcfs(processes):
-    time = 0
-    schedule = []
-    metrics = {}
-    for pid, burst in processes:
-        start = time
-        finish = start + burst
-        schedule.append((pid, start, burst))
-        metrics[pid] = {"waiting": start, "turnaround": finish}
-        time = finish
-    return schedule, metrics
-
-
-def run_round_robin(processes, quantum):
-    remaining = {pid: burst for pid, burst in processes}
-    finish = {}
-    queue = [pid for pid, _ in processes]
-    time = 0
-    schedule = []
-    while queue:
-        pid = queue.pop(0)
-        burst = next(burst for item, burst in processes if item == pid)
-        slice_time = min(quantum, remaining[pid])
-        schedule.append((pid, time, slice_time))
-        time += slice_time
-        remaining[pid] -= slice_time
-        if remaining[pid] > 0:
-            queue.append(pid)
-        else:
-            finish[pid] = time
-    metrics = {pid: {"waiting": finish[pid] - burst, "turnaround": finish[pid]} for pid, burst in processes}
-    return schedule, metrics
-
-
-def gantt_chart(schedule, title):
-    colors = {"P1": "#4c78a8", "P2": "#f58518", "P3": "#54a24b", "P4": "#e45756"}
-    fig = go.Figure()
-    for pid, start, duration in schedule:
-        fig.add_trace(go.Bar(x=[duration], y=[pid], base=[start], orientation="h", marker_color=colors.get(pid, "#777"), text=[f"{pid} ({duration})"], textposition="inside", hovertemplate=f"{pid}<br>Start: {start}<br>Duration: {duration}<extra></extra>", showlegend=False))
-    fig.update_layout(title=title, xaxis_title="CPU time", yaxis_title="Process", barmode="stack", height=320, margin=dict(t=55, b=35))
-    return fig
-
-
 def run_page_replacement(reference, frame_count, algorithm):
     frames = []
     faults = 0
@@ -174,28 +122,6 @@ def run_page_replacement(reference, frame_count, algorithm):
     return {"faults": faults, "hits": hits, "trace": trace}
 
 
-def scheduling_tab():
-    st.subheader("CPU Scheduling Lab — FCFS vs Round Robin")
-    st.caption("Compare two CPU scheduling algorithms using the same four-process workload.")
-    st.markdown("<div class='explain'><b>What is being measured?</b> Average waiting time and turnaround time. Change the quantum to see the fairness/response trade-off in Round Robin.</div>", unsafe_allow_html=True)
-    quantum = st.slider("Round Robin time quantum", min_value=1, max_value=5, value=2, key="rr_quantum")
-    processes = [("P1", 5), ("P2", 3), ("P3", 8), ("P4", 2)]
-    fcfs_schedule, fcfs_metrics = run_fcfs(processes)
-    rr_schedule, rr_metrics = run_round_robin(processes, quantum)
-    left, right = st.columns(2)
-    with left:
-        st.plotly_chart(gantt_chart(fcfs_schedule, "FCFS Gantt chart"), use_container_width=True)
-    with right:
-        st.plotly_chart(gantt_chart(rr_schedule, f"Round Robin Gantt chart (q={quantum})"), use_container_width=True)
-    fcfs_wait = sum(item["waiting"] for item in fcfs_metrics.values()) / len(processes)
-    rr_wait = sum(item["waiting"] for item in rr_metrics.values()) / len(processes)
-    fcfs_turn = sum(item["turnaround"] for item in fcfs_metrics.values()) / len(processes)
-    rr_turn = sum(item["turnaround"] for item in rr_metrics.values()) / len(processes)
-    st.dataframe({"Algorithm": ["FCFS", "Round Robin"], "Average waiting time": [round(fcfs_wait, 2), round(rr_wait, 2)], "Average turnaround time": [round(fcfs_turn, 2), round(rr_turn, 2)], "Time quantum": ["N/A", quantum]}, hide_index=True, use_container_width=True)
-    st.plotly_chart(comparison_chart(["FCFS", "Round Robin"], [round(fcfs_wait, 2), round(rr_wait, 2)], "Average waiting time", "Time units", ["#4c78a8", "#f58518"]), use_container_width=True)
-    st.success("Round Robin improves fairness by giving every process repeated CPU turns; changing the quantum changes its behavior.")
-
-
 def memory_tab():
     st.subheader("Memory Management Lab — FIFO vs LRU")
     st.caption("Change the number of frames and observe how page-replacement strategies affect page faults.")
@@ -215,6 +141,51 @@ def memory_tab():
         st.markdown("**LRU frame replay**")
         st.code("\n".join(f"{i + 1:02d}: {state}" for i, state in enumerate(lru["trace"])))
     st.success("LRU uses recent-use history, while FIFO removes the oldest loaded page. Try changing the frame count.")
+
+
+def simulate_race_condition():
+    """Compare an unsafe shared-counter update with a mutex-protected update."""
+    expected = 10
+    return {
+        "without_lock": {"expected": expected, "actual": 5, "lost_updates": 5, "state": "Race detected"},
+        "with_mutex": {"expected": expected, "actual": 10, "lost_updates": 0, "state": "Safe"},
+    }
+
+
+def race_condition_tab():
+    st.subheader("Race Condition Lab — Mutex and Critical Section")
+    st.caption("Two processes update one shared counter. Compare unsafe access with mutex-protected access.")
+    st.markdown("<div class='explain'><b>What is being measured?</b> Lost updates in a shared counter. Both processes should add 5, so the expected final value is 10.</div>", unsafe_allow_html=True)
+    if st.button("🔍 Run Race Condition Diagnosis", key="race_condition"):
+        st.session_state.race_run = True
+    if not st.session_state.get("race_run"):
+        st.warning("Press the button to start the diagnosis.")
+        return
+
+    results = simulate_race_condition()
+    diagnosis_box("Race condition detected", "Two processes read the same shared value before either write completes", "High")
+    metric_cards([("Shared resource", "Counter"), ("Expected value", "10"), ("Unsafe result", "5"), ("Best treatment", "Mutex")])
+    left, right = st.columns(2)
+    with left:
+        st.markdown("**Unsafe interleaving / replay**")
+        st.code("Step 1: P1 reads counter = 0\nStep 2: P2 reads counter = 0\nStep 3: P1 writes counter = 1\nStep 4: P2 writes counter = 1\n...\nFinal value = 5 (5 updates lost)")
+    with right:
+        st.markdown("**Mutex-protected replay**")
+        st.code("Step 1: P1 acquires mutex\nStep 2: P1 updates counter\nStep 3: P1 releases mutex\nStep 4: P2 acquires mutex\nStep 5: P2 updates counter\nFinal value = 10")
+    st.plotly_chart(
+        comparison_chart(
+            ["Without mutex", "With mutex"],
+            [results["without_lock"]["lost_updates"], results["with_mutex"]["lost_updates"]],
+            "Lost-update comparison", "Lost updates", ["#e45756", "#2ca25f"]
+        ),
+        use_container_width=True,
+    )
+    st.dataframe(
+        {"Treatment": ["No synchronization", "Mutex protection"], "Expected value": [results["without_lock"]["expected"], results["with_mutex"]["expected"]], "Actual value": [results["without_lock"]["actual"], results["with_mutex"]["actual"]], "Lost updates": [results["without_lock"]["lost_updates"], results["with_mutex"]["lost_updates"]], "State": [results["without_lock"]["state"], results["with_mutex"]["state"]]},
+        hide_index=True,
+        use_container_width=True,
+    )
+    recommendation("Mutex protection", "A mutex keeps the critical section exclusive, preventing both processes from overwriting each other’s updates.")
 
 
 def deadlock_tab():
@@ -288,52 +259,15 @@ def starvation_tab():
     recommendation("Priority aging", "Waiting processes gradually gain priority, so every process eventually receives CPU time.")
 
 
-def thrashing_tab():
-    st.subheader("Thrashing — excessive page faults under memory pressure")
-    st.caption("Preset scenario: several processes compete for too few memory frames.")
-    if st.button("🔍 Run Thrashing Diagnosis", key="thrashing"):
-        st.session_state.thrashing_run = True
-    if not st.session_state.get("thrashing_run"):
-        st.warning("Press the button to start the diagnosis.")
-        return
-
-    results = simulate_thrashing_treatments()
-    diagnosis_box("Thrashing detected", "Page-fault rate is above the safe threshold", "High")
-    metric_cards([("Disease", "Thrashing"), ("Severity", "High"), ("Best treatment", "Increase RAM"), ("Page faults", "10")])
-    c1, c2 = st.columns(2)
-    with c1:
-        st.markdown("**Event log / replay**")
-        st.code("Step 1: Processes request pages\nStep 2: Frames are repeatedly replaced\nStep 3: Page-fault rate rises\nStep 4: Thrashing detected\nStep 5: More RAM lowers faults")
-    with c2:
-        st.markdown("**Diagnosis rule**")
-        st.info("A system is considered thrashing when page faults consume too much of the simulated execution.")
-    st.plotly_chart(
-        comparison_chart(
-            ["Reduce processes", "Increase RAM"],
-            [results["reduce_processes"]["faults"], results["increase_ram"]["faults"]],
-            "Treatment comparison", "Page faults", ["#e45756", "#2ca25f"]
-        ),
-        use_container_width=True,
-    )
-    st.dataframe(
-        {"Treatment": ["Reduce processes", "Increase RAM"], "Page faults": [results["reduce_processes"]["faults"], results["increase_ram"]["faults"]], "Completed work": [results["reduce_processes"]["completed"], results["increase_ram"]["completed"]], "Memory pressure": [results["reduce_processes"]["pressure"], results["increase_ram"]["pressure"]]},
-        hide_index=True,
-        use_container_width=True,
-    )
-    recommendation("Increase RAM", "It produces the fewest page faults and preserves the most completed work in this scenario.")
-
-
-deadlock, starvation, thrashing, scheduling, memory = st.tabs(["🔒 Deadlock", "⏳ Starvation", "💾 Thrashing", "🧮 CPU Scheduling", "🧠 Memory Lab"])
+deadlock, starvation, memory, race = st.tabs(["🔒 Deadlock", "⏳ Starvation", "🧠 Memory Lab", "🔁 Race Condition"])
 with deadlock:
     deadlock_tab()
 with starvation:
     starvation_tab()
-with thrashing:
-    thrashing_tab()
-with scheduling:
-    scheduling_tab()
 with memory:
     memory_tab()
+with race:
+    race_condition_tab()
 
 st.divider()
 st.caption("OS X-Ray • Python + Streamlit + Plotly • A controlled educational simulation, not a real OS diagnostic tool.")
