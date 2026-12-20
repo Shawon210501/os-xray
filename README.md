@@ -27,3 +27,6 @@ Python, Streamlit, and Plotly.
 ## Project highlight
 
 Instead of showing isolated algorithms, OS X-Ray presents the complete diagnosis journey and uses measured simulation outputs such as work lost, waiting time, lost updates, page faults, and hit ratio to compare recovery strategies.
+## Project Demonstration Video
+
+[Watch the OS X-Ray Demo](https://drive.google.com/drive/folders/1ebncsZ-ElgUytrQhvf_WawlTMRnGoCvW?usp=sharing))
