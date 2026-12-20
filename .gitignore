@@ -1,0 +1,9 @@
+.venv/
+.venv-old/
+__pycache__/
+*.py[cod]
+.DS_Store
+*.zip
+.streamlit/*
+!.streamlit/config.toml
+report_assets/
